@@ -9,15 +9,19 @@ import { MentorAvatar } from "@/components/mentors/MentorAvatar";
 import { useAppStore } from "@/store/useAppStore";
 import { composeLocalReply } from "@/lib/coach-engine";
 import { uid } from "@/lib/utils";
-import type { MentorId } from "@/types";
+import type { ChatMessage, MentorId } from "@/types";
 import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { ArrowLeft, Trash2 } from "lucide-react";
 
+/** Stable empty array — `?? []` inside a Zustand selector recreates a new
+ *  reference every render and crashes React with max update depth. */
+const EMPTY_MESSAGES: ChatMessage[] = [];
+
 export function ChatClient({ mentorId }: { mentorId: MentorId }) {
   const search = useSearchParams();
   const mentor = getMentor(mentorId);
-  const messages = useAppStore((s) => s.chats[mentorId] ?? []);
+  const messages = useAppStore((s) => s.chats[mentorId] ?? EMPTY_MESSAGES);
   const addMessage = useAppStore((s) => s.addMessage);
   const clearChat = useAppStore((s) => s.clearChat);
   const addChallenge = useAppStore((s) => s.addChallenge);
