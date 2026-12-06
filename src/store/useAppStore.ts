@@ -1,7 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 import type {
   Challenge,
   ChatMessage,
@@ -117,7 +117,7 @@ export const useAppStore = create<AppState>()(
         const chats = { ...get().chats };
         const list = chats[mentorId] ? [...chats[mentorId]] : [];
         list.push(msg);
-        chats[mentorId] = list.slice(-100);
+        chats[mentorId] = list.slice(-60);
         set({ chats });
       },
 
@@ -186,6 +186,30 @@ export const useAppStore = create<AppState>()(
     }),
     {
       name: "pop-wisdom-v1",
+      // never let a full localStorage (long sourced replies) throw into the UI
+      storage: createJSONStorage(() => ({
+        getItem: (k) => {
+          try {
+            return localStorage.getItem(k);
+          } catch {
+            return null;
+          }
+        },
+        setItem: (k, v) => {
+          try {
+            localStorage.setItem(k, v);
+          } catch {
+            /* quota exceeded — keep running in memory */
+          }
+        },
+        removeItem: (k) => {
+          try {
+            localStorage.removeItem(k);
+          } catch {
+            /* ignore */
+          }
+        },
+      })),
       onRehydrateStorage: () => (state) => {
         state?.setHydrated(true);
       },

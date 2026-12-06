@@ -9,6 +9,8 @@ import { PromptChips } from "@/components/home/PromptChips";
 import { ShareCard } from "@/components/share/ShareCard";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { ReadAloud } from "@/components/speech/ReadAloud";
+import { SpeakableMarkdown, useParsed } from "@/components/chat/SpeakableMarkdown";
 import { useAppStore } from "@/store/useAppStore";
 import Link from "next/link";
 import { motion } from "framer-motion";
@@ -19,6 +21,8 @@ export default function HomePage() {
   const profile = useAppStore((s) => s.profile);
   const challenges = useAppStore((s) => s.challenges);
   const wisdom = useMemo(() => getDailyWisdom(), []);
+  const dailyMd = `“${wisdom.quote}”\n\n${wisdom.lesson}`;
+  const dailyDoc = useParsed(dailyMd);
   const mentor = getMentor(wisdom.mentorId);
   const primary = profile.primaryMentorId
     ? getMentor(profile.primaryMentorId)
@@ -65,12 +69,24 @@ export default function HomePage() {
               <p className="text-sm text-parchment-100/50">{mentor.title}</p>
             </div>
           </div>
-          <blockquote className="mt-5 font-display text-2xl leading-snug text-parchment-50">
-            “{wisdom.quote}”
-          </blockquote>
-          <p className="mt-3 text-sm leading-relaxed text-parchment-100/65">
-            {wisdom.lesson}
-          </p>
+          <ReadAloud
+            id="daily-wisdom"
+            text={dailyDoc.spoken}
+            mentorId={mentor.id}
+            accent={mentor.accentSecondary}
+            className="mt-4"
+          />
+          <SpeakableMarkdown
+            id="daily-wisdom"
+            markdown={dailyMd}
+            accent={mentor.accentSecondary}
+            className="mt-3"
+            blockClassName={(_, i) =>
+              i === 0
+                ? "!mt-0 font-display text-2xl leading-snug text-parchment-50"
+                : "!mt-3 text-sm leading-relaxed text-parchment-100/65"
+            }
+          />
           <div className="mt-4 flex flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={() => setShowShare((v) => !v)}>
               {showShare ? "Hide share card" : "Share this"}

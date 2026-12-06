@@ -7,12 +7,15 @@ import { ChatBubble } from "@/components/chat/ChatBubble";
 import { ChatInput } from "@/components/chat/ChatInput";
 import { MentorAvatar } from "@/components/mentors/MentorAvatar";
 import { useAppStore } from "@/store/useAppStore";
-import { composeLocalReply } from "@/lib/coach-engine";
+import { streamCoach, type CoachProgress } from "@/lib/coach-client";
+import { SpeakableMarkdown } from "@/components/chat/SpeakableMarkdown";
+import { SourceList } from "@/components/chat/SourceList";
 import { uid } from "@/lib/utils";
 import type { ChatMessage, MentorId } from "@/types";
 import Link from "next/link";
 import { Button } from "@/components/ui/Button";
-import { ArrowLeft, Trash2 } from "lucide-react";
+import { ArrowLeft, Globe, Loader2, PenLine, Trash2 } from "lucide-react";
+import { stopSpeaking } from "@/lib/speech";
 
 /** Stable empty array — `?? []` inside a Zustand selector recreates a new
  *  reference every render and crashes React with max update depth. */
@@ -27,12 +30,13 @@ export function ChatClient({ mentorId }: { mentorId: MentorId }) {
   const addChallenge = useAppStore((s) => s.addChallenge);
   const profile = useAppStore((s) => s.profile);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<CoachProgress | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const promptHandled = useRef(false);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, busy]);
+  }, [messages, busy, progress?.stage]);
 
   const send = useCallback(
     async (text: string) => {
@@ -44,34 +48,21 @@ export function ChatClient({ mentorId }: { mentorId: MentorId }) {
         timestamp: Date.now(),
       });
       setBusy(true);
+      setProgress({ stage: "searching", sources: [], text: "" });
 
-      let reply = composeLocalReply({
-        mentorId,
-        userMessage: text,
-        mood: profile.mood,
-        goal: profile.goal,
-        energy: profile.energy,
-      });
-
-      try {
-        const res = await fetch("/api/coach", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            mentorId,
-            userMessage: text,
-            mood: profile.mood,
-            goal: profile.goal,
-            energy: profile.energy,
-          }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.content) reply = data;
-        }
-      } catch {
-        // local already set
-      }
+      const history = useAppStore.getState().chats[mentorId] ?? EMPTY_MESSAGES;
+      const reply = await streamCoach(
+        {
+          mentorId,
+          userMessage: text,
+          mood: profile.mood,
+          goal: profile.goal,
+          energy: profile.energy,
+          history: history.slice(0, -1),
+        },
+        (p) => setProgress(p)
+      );
+      setProgress(null);
 
       addMessage(mentorId, {
         id: uid("m"),
@@ -80,6 +71,9 @@ export function ChatClient({ mentorId }: { mentorId: MentorId }) {
         content: reply.content,
         microChallenge: reply.microChallenge,
         sceneBeat: reply.sceneBeat,
+        sources: reply.sources,
+        engine: reply.engine,
+        query: reply.query,
         timestamp: Date.now(),
       });
 
@@ -134,7 +128,10 @@ export function ChatClient({ mentorId }: { mentorId: MentorId }) {
           variant="ghost"
           size="sm"
           aria-label="Clear chat"
-          onClick={() => clearChat(mentorId)}
+          onClick={() => {
+            stopSpeaking();
+            clearChat(mentorId);
+          }}
         >
           <Trash2 className="h-4 w-4 text-parchment-100/40" />
         </Button>
@@ -157,9 +154,43 @@ export function ChatClient({ mentorId }: { mentorId: MentorId }) {
           <ChatBubble key={m.id} message={m} />
         ))}
         {busy && (
-          <p className="text-xs text-parchment-100/40 animate-pulse px-2">
-            {mentor.name.split(" ")[0]} is composing…
-          </p>
+          <div
+            className="ml-11 rounded-2xl rounded-bl-md border bg-ink-800/60 px-3.5 py-2.5"
+            style={{ borderColor: `${mentor.accent}33` }}
+            data-testid="coach-progress"
+          >
+            <p className="flex items-center gap-2 text-xs" style={{ color: mentor.accentSecondary }}>
+              {progress?.stage === "writing" ? (
+                <PenLine className="h-3.5 w-3.5 animate-pulse" />
+              ) : (
+                <Globe className="h-3.5 w-3.5 animate-spin [animation-duration:2.5s]" />
+              )}
+              {progress?.stage === "writing"
+                ? `${mentor.name.split(" ")[0]} is writing your game plan…`
+                : "Searching the web…"}
+              <Loader2 className="h-3 w-3 animate-spin opacity-60" />
+            </p>
+            {progress?.query && progress.stage === "searching" && (
+              <p className="mt-1 truncate text-[11px] text-parchment-100/45">“{progress.query}”</p>
+            )}
+            {progress && progress.sources.length > 0 && !progress.text && (
+              <p className="mt-1 text-[11px] text-parchment-100/45">
+                Found {progress.sources.length} sources:{" "}
+                {progress.sources
+                  .slice(0, 3)
+                  .map((s) => s.title.split(" — ")[0])
+                  .join(" · ")}
+              </p>
+            )}
+            {progress?.text && (
+              <div className="mt-2 text-parchment-100/90">
+                <SpeakableMarkdown markdown={progress.text} accent={mentor.accentSecondary} />
+              </div>
+            )}
+            {progress?.text && progress.sources.length > 0 && (
+              <SourceList sources={progress.sources} accent={mentor.accentSecondary} />
+            )}
+          </div>
         )}
         <div ref={bottomRef} />
       </div>

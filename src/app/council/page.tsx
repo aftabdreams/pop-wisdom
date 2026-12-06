@@ -2,8 +2,12 @@
 
 import { useState } from "react";
 import { MENTORS, getMentor } from "@/data/mentors";
-import { composeLocalReply } from "@/lib/coach-engine";
-import type { MentorId } from "@/types";
+import { fetchCoach } from "@/lib/coach-client";
+import type { MentorId, Source } from "@/types";
+import { SpeakableMarkdown, useParsed } from "@/components/chat/SpeakableMarkdown";
+import { SourceList } from "@/components/chat/SourceList";
+import { ReadAloud } from "@/components/speech/ReadAloud";
+import { Globe } from "lucide-react";
 import { MentorAvatar } from "@/components/mentors/MentorAvatar";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -15,7 +19,7 @@ export default function CouncilPage() {
   const [dilemma, setDilemma] = useState("");
   const [selected, setSelected] = useState<MentorId[]>([]);
   const [replies, setReplies] = useState<
-    { mentorId: MentorId; content: string; challenge: string }[]
+    { id: string; mentorId: MentorId; content: string; challenge: string; sources?: Source[]; long: boolean }[]
   >([]);
   const [busy, setBusy] = useState(false);
   const profile = useAppStore((s) => s.profile);
@@ -28,23 +32,31 @@ export default function CouncilPage() {
     });
   }
 
-  function convene() {
-    if (!dilemma.trim() || selected.length < 2) return;
+  async function convene() {
+    if (!dilemma.trim() || selected.length < 2 || busy) return;
     setBusy(true);
-    const out = selected.map((id) => {
-      const r = composeLocalReply({
-        mentorId: id,
-        userMessage: dilemma,
-        mood: profile.mood,
-        goal: profile.goal,
-        energy: profile.energy,
-      });
-      return {
-        mentorId: id,
-        content: r.content,
-        challenge: r.microChallenge,
-      };
-    });
+    setReplies([]);
+    const round = Date.now().toString(36);
+    const out = await Promise.all(
+      selected.map(async (id) => {
+        const r = await fetchCoach({
+          mentorId: id,
+          userMessage: dilemma,
+          mood: profile.mood,
+          goal: profile.goal,
+          energy: profile.energy,
+          length: "medium",
+        });
+        return {
+          id: `council_${round}_${id}`,
+          mentorId: id,
+          content: r.content,
+          challenge: r.microChallenge,
+          sources: r.sources,
+          long: Boolean(r.engine),
+        };
+      })
+    );
     setReplies(out);
     setBusy(false);
   }
@@ -100,8 +112,15 @@ export default function CouncilPage() {
         disabled={busy || selected.length < 2 || !dilemma.trim()}
         onClick={convene}
       >
-        Convene the council
+        {busy ? "The council is researching…" : "Convene the council"}
       </Button>
+
+      {busy && (
+        <p className="flex items-center justify-center gap-2 text-xs text-parchment-100/50" data-testid="council-progress">
+          <Globe className="h-3.5 w-3.5 animate-spin [animation-duration:2.5s]" />
+          Searching the web and consulting {selected.length} mentors…
+        </p>
+      )}
 
       {replies.length > 0 && (
         <div className="space-y-3 pt-2">
@@ -128,25 +147,43 @@ export default function CouncilPage() {
                       </p>
                     </div>
                   </div>
-                  <div className="whitespace-pre-wrap text-sm leading-relaxed text-parchment-100/85">
-                    {r.content.replace(/\*\*/g, "")}
-                  </div>
-                  <p
-                    className="mt-3 rounded-xl px-2.5 py-2 text-xs"
-                    style={{
-                      backgroundColor: `${m.accent}18`,
-                      color: m.accentSecondary,
-                    }}
-                  >
-                    <strong>Challenge: </strong>
-                    {r.challenge}
-                  </p>
+                  <CouncilReply reply={r} accent={m.accentSecondary} />
+                  {!r.long && (
+                    <p
+                      className="mt-3 rounded-xl px-2.5 py-2 text-xs"
+                      style={{
+                        backgroundColor: `${m.accent}18`,
+                        color: m.accentSecondary,
+                      }}
+                    >
+                      <strong>Challenge: </strong>
+                      {r.challenge}
+                    </p>
+                  )}
                 </Card>
               </motion.div>
             );
           })}
         </div>
       )}
+    </div>
+  );
+}
+
+function CouncilReply({
+  reply,
+  accent,
+}: {
+  reply: { id: string; mentorId: MentorId; content: string; challenge: string; sources?: Source[]; long: boolean };
+  accent: string;
+}) {
+  const doc = useParsed(reply.content);
+  const spoken = doc.spoken + (!reply.long ? `\nChallenge: ${reply.challenge}` : "");
+  return (
+    <div>
+      <ReadAloud id={reply.id} text={spoken} mentorId={reply.mentorId} accent={accent} className="mb-2" />
+      <SpeakableMarkdown id={reply.id} markdown={reply.content} sources={reply.sources} accent={accent} className="text-parchment-100/85" />
+      {reply.sources && reply.sources.length > 0 && <SourceList sources={reply.sources} accent={accent} />}
     </div>
   );
 }

@@ -31,25 +31,51 @@ Avatars are stylized SVG abstracts—**no celebrity photos**.
 
 1. **Onboarding (~60s)** — mood → goal → energy → 3 recommended mentors → pick primary  
 2. **Mentor roster** — gallery with ethos, tags, signature move  
-3. **Chat coaching** — in-character hook + advice + micro-challenge + optional scene beat; local persistence  
+3. **Chat coaching (live + long-form)** — every question triggers a web search; the mentor answers in character with a 400–800 word game plan: hook → mentor's take → real facts with inline citations `[1][2]` → step-by-step battle plan → today's micro-challenge. Clickable **Sources** under every reply, live "Searching the web…" status, streaming text, local persistence  
+8. **Read aloud with highlight** — 🔊 on every mentor reply and the Daily Wisdom card. A voice narrates while the word being spoken is highlighted and kept in view. Pause / Resume / Stop, speed 0.8×–1.5×, a distinct voice/pitch per mentor  
 4. **Daily Wisdom** — quote/lesson, streak, prompt chips, share card  
 5. **Challenges / quests** — completion tracking  
 6. **Council mode** — 2–3 mentors answer the same dilemma side-by-side  
 7. **Share cards** — PNG export via `html-to-image`
 
-## Content system (no API key required)
+## How replies are generated (100% free)
 
-Demo works **fully offline of LLMs**:
+`/api/coach` streams NDJSON events (`status` → `sources` → `delta` → `done`) and picks the best free engine available:
 
-- Rich mentor persona packs in TypeScript (`src/data/mentors.ts`)
-- Local coach engine (`src/lib/coach-engine.ts`) composes replies from templates + user context
-- Optional `OPENAI_API_KEY` enhances replies via `/api/coach` with graceful fallback to the local engine
+| Tier | When | What happens |
+|------|------|--------------|
+| **1. Gemini + Google Search** | `GEMINI_API_KEY` set | `gemini-2.5-flash-lite` with the built-in `google_search` grounding tool writes a long in-character answer from *real-time* Google results. Grounding sources become clickable citations. |
+| **2. Gemini over free research** | Tier 1 fails / quota hit | We fetch live facts ourselves (below) and a free ungrounded Gemini model (`gemini-flash-latest`) writes the answer citing them `[n]`. |
+| **3. Keyless live research** | No key (default) | Live facts from **Wikipedia** (search + summaries), **DuckDuckGo Instant Answers**, **Crossref** (peer-reviewed studies + citation counts), **Hacker News** (recent discussions), and **Tavily** if `TAVILY_API_KEY` is set. They're woven into a long templated reply from the mentor persona packs plus topic playbooks (`src/lib/long-reply.ts`). |
+
+If everything fails (offline, timeouts), the original local template engine still answers, so the chat never breaks. Council mode uses the same engine.
+
+Persona packs live in `src/data/mentors.ts`. Dark or complex characters keep their ethical framing (`safetyNotes`) in every engine.
+
+### Enable full Gemini mode (free, about 2 minutes)
+
+1. Go to **https://aistudio.google.com/apikey** and sign in with a Google account → **Create API key** (no credit card needed).
+2. **Vercel:** Project → **Settings → Environment Variables** → add `GEMINI_API_KEY` = your key (Production + Preview) → **Save** → **Deployments → … → Redeploy**.
+3. **Locally:** `cp .env.example .env.local` and paste the key.
+
+Staying free: the Gemini free tier is rate-limited (grounded search: ~500 requests/day for 2.5 Flash-Lite at time of writing). When the limit is hit, the app silently falls back to tiers 2–3. **Don't enable billing** on that Google Cloud project and you can never be charged. Optional: `TAVILY_API_KEY` from https://app.tavily.com (free tier).
+
+## Read aloud
+
+Uses the browser's built-in **Web Speech API** (`speechSynthesis`): free, no key, no server.
+
+- Word highlight via `boundary` events (`charIndex`). For engines that don't emit word boundaries (many Android voices) it falls back to a timing estimate.
+- Text is chunked by sentence and chained (Chrome cuts long utterances). Pause = stop + resume from the current word, which is reliable on mobile.
+- Markdown and citation markers are never spoken. The parser (`src/lib/markdown.ts`) maps spoken offsets 1:1 to on-screen words.
+- Prefers natural/neural voices (Edge "Online (Natural)", Google, Apple Enhanced/Premium) with a per-mentor gender, accent, pitch and rate (`src/lib/speech.ts`).
+- Hidden automatically when the browser has no speech support. Voice quality depends on the device/OS voices installed.
 
 ## Stack
 
 - Next.js 14 (App Router) + TypeScript + Tailwind CSS  
 - Zustand + persist (guest profile, chats, streaks, quests)  
 - Framer Motion, Lucide icons, `html-to-image`  
+- Google Gemini REST (free tier) + Wikipedia / DuckDuckGo / Crossref / HN APIs, Web Speech API  
 - No auth
 
 ## Run locally
@@ -69,15 +95,9 @@ npm run build
 npm start
 ```
 
-### Optional LLM
+### Environment
 
-Create `.env.local`:
-
-```bash
-OPENAI_API_KEY=sk-...
-```
-
-Without the key, the local coach engine powers every reply.
+See `.env.example`. All keys are optional; see "Enable full Gemini mode" above.
 
 ## Design
 
@@ -95,7 +115,7 @@ Dark cinematic aesthetic: ink blacks, parchment text, amber highlights, mentor-c
 | `/chat/[mentorId]` | Coaching thread |
 | `/challenges` | Quests |
 | `/council` | Multi-mentor dilemma |
-| `/api/coach` | Optional LLM coach |
+| `/api/coach` | Live web-grounded coach (streams NDJSON; `stream:false` for JSON) |
 
 ## Privacy
 
