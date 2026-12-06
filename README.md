@@ -44,9 +44,8 @@ Avatars are stylized SVG abstracts—**no celebrity photos**.
 
 | Tier | When | What happens |
 |------|------|--------------|
-| **1. Gemini + Google Search** | `GEMINI_API_KEY` set | `gemini-2.5-flash-lite` with the built-in `google_search` grounding tool writes a long in-character answer from *real-time* Google results. Grounding sources become clickable citations. |
-| **2. Gemini over free research** | Tier 1 fails / quota hit | We fetch live facts ourselves (below) and a free ungrounded Gemini model (`gemini-flash-latest`) writes the answer citing them `[n]`. |
-| **3. Keyless live research** | No key (default) | Live facts from **Wikipedia** (search + summaries), **DuckDuckGo Instant Answers**, **Crossref** (peer-reviewed studies + citation counts), **Hacker News** (recent discussions), and **Tavily** if `TAVILY_API_KEY` is set. They're woven into a long templated reply from the mentor persona packs plus topic playbooks (`src/lib/long-reply.ts`). |
+| **1. Gemini + our live research** | `GEMINI_API_KEY` set | `gemini-3.5-flash-lite` (free tier; falls back to `gemini-flash-lite-latest` then `gemini-3.1-flash-lite`) writes a long in-character answer using facts we just fetched. Citations point at those sources. Google's Search grounding tool is **not** used — it is paid on the models available to new keys. |
+| **2. Keyless live research** | No key, or Gemini 429/error | Same live facts, woven into a long templated reply from the mentor persona packs plus topic playbooks (`src/lib/long-reply.ts`). |
 
 If everything fails (offline, timeouts), the original local template engine still answers, so the chat never breaks. Council mode uses the same engine.
 
@@ -58,7 +57,7 @@ Persona packs live in `src/data/mentors.ts`. Dark or complex characters keep the
 2. **Vercel:** Project → **Settings → Environment Variables** → add `GEMINI_API_KEY` = your key (Production + Preview) → **Save** → **Deployments → … → Redeploy**.
 3. **Locally:** `cp .env.example .env.local` and paste the key.
 
-Staying free: the Gemini free tier is rate-limited (grounded search: ~500 requests/day for 2.5 Flash-Lite at time of writing). When the limit is hit, the app silently falls back to tiers 2–3. **Don't enable billing** on that Google Cloud project and you can never be charged. Optional: `TAVILY_API_KEY` from https://app.tavily.com (free tier).
+Staying free: we only call Gemini models whose official free tier covers input and output tokens (`gemini-3.5-flash-lite` and listed fallbacks). We never send the `google_search` tool. When a model returns 404 or 429, the app tries the next free model, then the keyless engine. **Don't enable billing** on that Google Cloud project and you can never be charged. Optional: `TAVILY_API_KEY` from https://app.tavily.com (free tier).
 
 ## Read aloud
 

@@ -53,6 +53,8 @@ export interface CoachReply {
   engine?: ReplyEngine;
   sources?: Source[];
   query?: string;
+  /** Gemini model id when engine is gemini / gemini-context. */
+  model?: string;
 }
 
 function inferTopic(message: string): string {

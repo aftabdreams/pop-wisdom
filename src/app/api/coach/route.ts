@@ -32,43 +32,10 @@ async function run(
   const local = composeLocalReply(ctx);
   const { query } = buildQuery(ctx.userMessage);
 
-  // 1) Gemini + Google Search grounding (real-time)
-  if (hasGemini()) {
-    emit({ t: "status", stage: "searching", query: ctx.userMessage.slice(0, 120), engine: "gemini" });
-    try {
-      let started = false;
-      const r = await streamGemini({
-        ctx,
-        mode: "grounded",
-        length,
-        timeoutMs: 30000,
-        onDelta: (text) => {
-          if (!started) {
-            started = true;
-            emit({ t: "status", stage: "writing", engine: "gemini" });
-          }
-          emit({ t: "delta", text });
-        },
-      });
-      const sources = r.sources.filter((s) => s.url);
-      if (sources.length) emit({ t: "sources", sources: r.sources });
-      return {
-        content: r.text,
-        microChallenge: extractChallenge(r.text) ?? local.microChallenge,
-        sceneBeat: local.sceneBeat,
-        source: "llm",
-        engine: "gemini",
-        sources: r.sources,
-        query: r.queries.join(" · ") || ctx.userMessage.slice(0, 120),
-      };
-    } catch (err) {
-      console.error("[coach] grounded gemini failed:", (err as Error).message);
-      emit({ t: "reset" });
-    }
-  }
-
-  // 2) Free keyless web research
-  emit({ t: "status", stage: "searching", query, engine: "web" });
+  // 1) Free keyless web research (Wikipedia, DuckDuckGo, Crossref, HN, optional Tavily).
+  //    We never call Gemini's google_search tool: it is not on the free tier for
+  //    models available to new keys, and a successful call could be billable.
+  emit({ t: "status", stage: "searching", query, engine: hasGemini() ? "gemini-context" : "web" });
   let research: Research | null = null;
   try {
     research = await Promise.race([
@@ -80,16 +47,15 @@ async function run(
   }
   if (research?.sources.length) emit({ t: "sources", sources: research.sources });
 
-  // 2a) Gemini (ungrounded) writing over our research
-  if (hasGemini() && research) {
+  // 2) Free-tier Gemini writes a long in-character reply over that research.
+  if (hasGemini()) {
     emit({ t: "status", stage: "writing", engine: "gemini-context" });
     try {
       const r = await streamGemini({
         ctx,
-        mode: "context",
-        research,
+        research: research ?? undefined,
         length,
-        timeoutMs: 25000,
+        timeoutMs: 28000,
         onDelta: (text) => emit({ t: "delta", text }),
       });
       return {
@@ -98,16 +64,17 @@ async function run(
         sceneBeat: local.sceneBeat,
         source: "llm",
         engine: "gemini-context",
-        sources: research.sources,
-        query: research.query,
+        sources: research?.sources ?? r.sources,
+        query: research?.query ?? query,
+        model: r.model,
       };
     } catch (err) {
-      console.error("[coach] context gemini failed:", (err as Error).message);
+      console.error("[coach] gemini failed, falling back to keyless:", (err as Error).message);
       emit({ t: "reset" });
     }
   }
 
-  // 2b) Keyless long template + live facts
+  // 3) Keyless long template + live facts (also used if Gemini 429/errors).
   emit({ t: "status", stage: "writing", engine: "web" });
   if (research) return composeResearchedReply(ctx, research);
   return composeResearchedReply(ctx, { query, concepts: [], sources: [], facts: [] });
@@ -144,9 +111,18 @@ export async function POST(req: NextRequest) {
   if (body.stream === false) {
     try {
       const reply = await run(ctx, length, () => {});
-      return Response.json(reply);
+      return Response.json(reply, {
+        headers: {
+          "X-Pop-Wisdom-Engine": reply.engine ?? "web",
+          "X-Pop-Wisdom-Model": reply.model ?? "",
+          "Cache-Control": "no-store",
+        },
+      });
     } catch {
-      return Response.json(composeLocalReply(ctx));
+      const reply = composeLocalReply(ctx);
+      return Response.json(reply, {
+        headers: { "X-Pop-Wisdom-Engine": reply.engine ?? "local", "Cache-Control": "no-store" },
+      });
     }
   }
 
