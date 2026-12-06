@@ -68,6 +68,21 @@ export interface ChatMessage {
   timestamp: number;
   microChallenge?: string;
   sceneBeat?: string;
+  /** Web sources backing the reply (shown as a clickable list). */
+  sources?: Source[];
+  /** Which engine wrote the reply. Absent on legacy (short template) messages. */
+  engine?: ReplyEngine;
+  /** The web search query used for this reply. */
+  query?: string;
+}
+
+export type ReplyEngine = "gemini" | "gemini-context" | "web" | "local";
+
+export interface Source {
+  title: string;
+  url: string;
+  kind?: "web" | "wikipedia" | "research" | "discussion" | "answer";
+  snippet?: string;
 }
 
 export interface Challenge {

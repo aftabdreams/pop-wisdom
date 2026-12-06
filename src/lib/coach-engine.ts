@@ -1,5 +1,7 @@
 import { MENTORS, getMentor } from "@/data/mentors";
 import type {
+  ReplyEngine,
+  Source,
   ChatMessage,
   Energy,
   Goal,
@@ -48,6 +50,9 @@ export interface CoachReply {
   microChallenge: string;
   sceneBeat?: string;
   source: "local" | "llm";
+  engine?: ReplyEngine;
+  sources?: Source[];
+  query?: string;
 }
 
 function inferTopic(message: string): string {
